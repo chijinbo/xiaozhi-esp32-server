@@ -1,12 +1,47 @@
 import os
 import sys
+import asyncio
+import logging
 from loguru import logger
 from config.config_loader import load_config
 from config.settings import check_config_file
-from datetime import datetime
+from core.utils.cache.manager import cache_manager, CacheType
 
-SERVER_VERSION = "0.9.2"
+SERVER_VERSION = "0.9.8"
 _logger_initialized = False
+
+_STDLIB_NOISY_LOGGERS = ("websockets.server",)
+
+
+class _StdlibLogBridge(logging.Handler):
+    def emit(self, record):
+        if record.name == "root" and record.levelno < logging.ERROR:
+            return
+        try:
+            level = logger.level(record.levelname).name
+        except ValueError:
+            level = record.levelno
+        logger.bind(tag=record.name).log(level, record.getMessage())
+
+
+def _install_stdlib_bridge():
+    """标准 logging 并入项目日志；须早于 funasr 导入，否则被其 basicConfig 改写。"""
+    root = logging.getLogger()
+    for handler in list(root.handlers):
+        stream = getattr(handler, "stream", None)
+        if isinstance(handler, logging.StreamHandler) and stream in (
+            sys.stdout,
+            sys.stderr,
+        ):
+            root.removeHandler(handler)
+    if not any(isinstance(h, _StdlibLogBridge) for h in root.handlers):
+        root.addHandler(_StdlibLogBridge())
+    for name in _STDLIB_NOISY_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+
+# 导入即安装，早于 funasr 的 basicConfig
+_install_stdlib_bridge()
 
 
 def get_module_abbreviation(module_name, module_dict):
@@ -45,10 +80,15 @@ def formatter(record):
     return record["message"]
 
 
-def setup_logging():
-    check_config_file()
+def setup_logging(config=None):
     """从配置文件中读取日志配置，并设置日志输出格式和级别"""
-    config = load_config()
+    if config is None:
+        check_config_file()
+        # 先查缓存，避免在 async 上下文中重复 await load_config
+        config = cache_manager.get(CacheType.CONFIG, "main_config")
+        if config is None:
+            # 缓存也没有（理论上不该发生），才走 asyncio.run
+            config = asyncio.run(load_config())
     log_config = config["log"]
     global _logger_initialized
 

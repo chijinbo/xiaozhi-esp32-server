@@ -100,14 +100,15 @@ class TTSProvider(TTSProviderBase):
                 message = self.tts_text_queue.get(timeout=1)
                 if message.sentence_type == SentenceType.FIRST:
                     # 初始化参数
-                    self.tts_stop_request = False
                     self.processed_chars = 0
                     self.tts_text_buff = []
                     self.before_stop_play_files.clear()
                 elif ContentType.TEXT == message.content_type:
                     self.tts_text_buff.append(message.content_detail)
-                    segment_text = self._get_segment_text()
-                    if segment_text:
+                    while True:
+                        segment_text = self._get_segment_text()
+                        if not segment_text:
+                            break
                         self.to_tts_single_stream(segment_text)
 
                 elif ContentType.FILE == message.content_type:
@@ -148,22 +149,25 @@ class TTSProvider(TTSProviderBase):
     def to_tts_single_stream(self, text, is_last=False):
         try:
             max_repeat_time = 5
+            original_text = text
             text = MarkdownCleaner.clean_markdown(text)
+            if self._correct_words_pattern:
+                text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
             try:
                 asyncio.run(self.text_to_speak(text, is_last))
             except Exception as e:
                 logger.bind(tag=TAG).warning(
-                    f"语音生成失败{5 - max_repeat_time + 1}次: {text}，错误: {e}"
+                    f"语音生成失败{5 - max_repeat_time + 1}次: {original_text}，错误: {e}"
                 )
                 max_repeat_time -= 1
 
             if max_repeat_time > 0:
                 logger.bind(tag=TAG).info(
-                    f"语音生成成功: {text}，重试{5 - max_repeat_time}次"
+                    f"语音生成成功: {original_text}，重试{5 - max_repeat_time}次"
                 )
             else:
                 logger.bind(tag=TAG).error(
-                    f"语音生成失败: {text}，请检查网络或服务是否正常"
+                    f"语音生成失败: {original_text}，请检查网络或服务是否正常"
                 )
         except Exception as e:
             logger.bind(tag=TAG).error(f"Failed to generate TTS file: {e}")
@@ -172,6 +176,7 @@ class TTSProvider(TTSProviderBase):
 
     async def text_to_speak(self, text, is_last):
         """流式处理TTS音频，每句只推送一次音频列表"""
+        self.ensure_encoder()
         payload = {
             "model": self.model,
             "text": text,
@@ -198,7 +203,7 @@ class TTSProvider(TTSProviderBase):
                     self.api_url,
                     headers=self.header,
                     data=json.dumps(payload),
-                    timeout=10,
+                    timeout=self.tts_timeout,
                 ) as resp:
 
                     if resp.status != 200:
@@ -294,10 +299,13 @@ class TTSProvider(TTSProviderBase):
         Args:
             text: 要转换的文本
         Returns:
-            list: 返回opus编码后的音频数据列表
+            list: 按连接格式出帧的音频数据（opus 帧或 PCM 裸流帧）
         """
+        self.ensure_encoder()
         start_time = time.time()
         text = MarkdownCleaner.clean_markdown(text)
+        if self._correct_words_pattern:
+            text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
 
         payload = {
             "model": self.model,
@@ -319,7 +327,10 @@ class TTSProvider(TTSProviderBase):
 
         try:
             with requests.post(
-                self.api_url, data=json.dumps(payload), headers=headers, timeout=5
+                self.api_url,
+                data=json.dumps(payload),
+                headers=headers,
+                timeout=self.tts_timeout,
             ) as response:
                 if response.status_code != 200:
                     logger.bind(tag=TAG).error(
