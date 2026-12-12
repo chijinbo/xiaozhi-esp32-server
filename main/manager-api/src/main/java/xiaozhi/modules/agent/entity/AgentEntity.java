@@ -2,16 +2,20 @@ package xiaozhi.modules.agent.entity;
 
 import java.math.BigDecimal;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 @Data
-@TableName("ai_agent")
+@TableName(value = "ai_agent", autoResultMap = true)
 @Schema(description = "智能体信息")
 public class AgentEntity {
 
@@ -36,6 +40,9 @@ public class AgentEntity {
 
     @Schema(description = "大语言模型标识")
     private String llmModelId;
+
+    @Schema(description = "小模型标识")
+    private String slmModelId;
 
     @Schema(description = "VLLM模型标识")
     private String vllmModelId;
@@ -71,7 +78,7 @@ public class AgentEntity {
     private String systemPrompt;
 
     @Schema(description = "总结记忆", example = "构建可生长的动态记忆网络，在有限空间内保留关键信息的同时，智能维护信息演变轨迹\n" +
-            "根据对话记录，总结user的重要信息，以便在未来的对话中提供更个性化的服务", required = false)
+            "根据对话记录，总结user的重要信息，以便在未来的对话中提供更个性化的服务", requiredMode = Schema.RequiredMode.NOT_REQUIRED)
     private String summaryMemory;
 
     @Schema(description = "语言编码")
@@ -79,6 +86,15 @@ public class AgentEntity {
 
     @Schema(description = "交互语种")
     private String language;
+
+    @Schema(description = "MCP接入点禁用的原始工具名列表")
+    @TableField(value = "mcp_endpoint_disabled_tools", typeHandler = JacksonTypeHandler.class)
+    private List<String> mcpEndpointDisabledTools;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.ALWAYS)
+    @Schema(description = "各共享MCP服务禁用的原始工具名")
+    @TableField(value = "mcp_server_disabled_tools", typeHandler = JacksonTypeHandler.class)
+    private Map<String, List<String>> mcpServerDisabledTools;
 
     @Schema(description = "排序")
     private Integer sort;

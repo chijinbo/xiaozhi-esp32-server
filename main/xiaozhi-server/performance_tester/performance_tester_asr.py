@@ -68,7 +68,7 @@ class ASRPerformanceTester:
         """测试单个音频文件的性能"""
         try:
             start_time = time.time()
-            text, _ = await stt.speech_to_text([audio_data], "1", stt.audio_format)
+            text, _ = await stt.speech_to_text_wrapper([audio_data], "1", stt.audio_format)
             if text is None:
                 return None
             
@@ -107,6 +107,14 @@ class ASRPerformanceTester:
 
             module_type = config.get("type", stt_name)
             stt = create_stt_instance(module_type, config, delete_audio_file=True)
+            if stt is None:
+                print(f"  STT {stt_name} 未加载（可用内存不足），已跳过")
+                return {
+                    "name": stt_name,
+                    "type": "stt",
+                    "errors": 1,
+                    "error_type": "内存不足"
+                }
             stt.audio_format = "pcm"
 
             print(f" 测试 STT: {stt_name}")
